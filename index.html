@@ -818,14 +818,17 @@
                         if (pending) delete state.pendingSeats[pKey];
                         const idx = state.selectedSeats.indexOf(i);
                         if (idx > -1) state.selectedSeats.splice(idx, 1);
-                    } else if (pending && (Date.now() - pending.ts < 15000)) {
+                    } else if (pending && (Date.now() - pending.ts < 60000)) {
                         seats[i] = pending.status;
                     } else {
                         seats[i] = 'free';
                     }
                 }
                 renderAll();
-            }, () => setBadge('error'));
+            }, (err) => {
+                setBadge('error');
+                showToast('Ошибка чтения bookings: ' + (err?.message || err), 'warning');
+            });
         };
 
         onValue(ref(db, 'transactions'), (snap) => {
@@ -836,9 +839,17 @@
             if (state.mode === 'admin') renderAdminDashboard();
         }, () => setBadge('error'));
 
-        window.fbBookSeat = (tripKey, seatNum, info) => set(ref(db, `bookings/${tripKey}/seat_${seatNum}`), { ...info, updatedAt: Date.now() });
-        window.fbReleaseSeat = (tripKey, seatNum) => remove(ref(db, `bookings/${tripKey}/seat_${seatNum}`));
-        window.fbPushTx = (tx) => push(ref(db, 'transactions'), tx);
+        window.fbBookSeat = (tripKey, seatNum, info) =>
+            set(ref(db, `bookings/${tripKey}/seat_${seatNum}`), { ...info, updatedAt: Date.now() })
+                .catch((err) => showToast('Ошибка записи места: ' + (err?.message || err), 'warning'));
+
+        window.fbReleaseSeat = (tripKey, seatNum) =>
+            remove(ref(db, `bookings/${tripKey}/seat_${seatNum}`))
+                .catch((err) => showToast('Ошибка отмены места: ' + (err?.message || err), 'warning'));
+
+        window.fbPushTx = (tx) =>
+            push(ref(db, 'transactions'), tx)
+                .catch((err) => showToast('Ошибка журнала: ' + (err?.message || err), 'warning'));
 
         if (state && state.date) window.subscribeTrip(getTripKey());
     </script>
