@@ -371,11 +371,24 @@
 
         function ensureTrip(tripKey = getTripKey(), total = state.busType) {
             if (!state.tripsDb[tripKey]) {
+                let saved = null;
+                try {
+                    const raw = localStorage.getItem('naryn_trip_' + tripKey);
+                    if (raw) saved = JSON.parse(raw);
+                } catch (e) {}
                 const seats = {};
-                for (let i = 1; i <= total; i++) seats[i] = 'free';
+                for (let i = 1; i <= total; i++) {
+                    seats[i] = (saved && saved[i]) ? saved[i] : 'free';
+                }
                 state.tripsDb[tripKey] = seats;
             }
             return state.tripsDb[tripKey];
+        }
+
+        function saveTripLocal(tripKey, seats) {
+            try {
+                localStorage.setItem('naryn_trip_' + tripKey, JSON.stringify(seats));
+            } catch (e) {}
         }
 
         function formatDateRu(iso) {
@@ -466,16 +479,16 @@
 
             if (isSelected) {
                 cls += 'bg-[#FF6B00] border-orange-300 shadow-lg shadow-orange-500/30';
-                btn.style.backgroundColor = '#FF6B00';
+                btn.style.backgroundColor = '#FF6B00'; // Оранжевый (выбрано вами)
                 btn.style.borderColor = '#fdba74';
             } else if (status === 'online' || status === 'cashier') {
                 cls += 'bg-red-600 border-red-400 shadow-md shadow-red-900/40 ' + (status === 'cashier' && state.mode === 'cashier' ? 'cursor-pointer hover:bg-red-500' : 'cursor-not-allowed');
-                btn.style.backgroundColor = '#dc2626';
+                btn.style.backgroundColor = '#dc2626'; // Красный (занято)
                 btn.style.borderColor = '#f87171';
                 sub = `<span class="text-[9px] font-semibold uppercase opacity-95">${status === 'online' ? 'онлайн' : 'касса'}</span>`;
             } else {
                 cls += 'bg-green-600 border-green-400 hover:bg-green-500 cursor-pointer';
-                btn.style.backgroundColor = '#16a34a';
+                btn.style.backgroundColor = '#16a34a'; // Зелёный (свободно)
                 btn.style.borderColor = '#4ade80';
             }
 
@@ -552,6 +565,7 @@
                 }
                 if (status === 'free') {
                     seats[num] = 'cashier';
+                    saveTripLocal(key, seats);
                     state.pendingSeats[`${key}_${num}`] = { status: 'cashier', ts: Date.now() };
                     const tx = {
                         id: 'TX-' + Math.floor(10000 + Math.random() * 90000),
@@ -565,6 +579,7 @@
                     showToast(`Место №${num}: продано в кассе`, 'success');
                 } else if (status === 'cashier') {
                     seats[num] = 'free';
+                    saveTripLocal(key, seats);
                     delete state.pendingSeats[`${key}_${num}`];
                     const tx = {
                         id: 'TX-' + Math.floor(10000 + Math.random() * 90000),
@@ -606,7 +621,7 @@
                 if (window.fbBookSeat) window.fbBookSeat(key, num, { status: 'online', ...tx });
                 if (window.fbPushTx) window.fbPushTx(tx);
             });
-
+            saveTripLocal(key, seats);
             document.getElementById('modalBookingId').textContent = '#NRN-' + Math.floor(1000 + Math.random() * 9000);
             document.getElementById('modalRoute').textContent = route.label;
             document.getElementById('modalDateTime').textContent = `${formatDateRu(state.date)}, ${state.time}`;
@@ -818,12 +833,15 @@
                         if (pending) delete state.pendingSeats[pKey];
                         const idx = state.selectedSeats.indexOf(i);
                         if (idx > -1) state.selectedSeats.splice(idx, 1);
-                    } else if (pending && (Date.now() - pending.ts < 60000)) {
+                    } else if (pending) {
                         seats[i] = pending.status;
+                    } else if (seats[i] === 'online' || seats[i] === 'cashier') {
+                        // Не сбрасываем купленное место обратно в зелёный
                     } else {
                         seats[i] = 'free';
                     }
                 }
+                saveTripLocal(tripKey, seats);
                 renderAll();
             }, (err) => {
                 setBadge('error');
