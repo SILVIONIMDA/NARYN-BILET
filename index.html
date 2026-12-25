@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Нарын Автовокзал — Онлайн-билеты</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #09090b;
+            color: #f4f4f5;
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .seat-btn {
+            transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+        }
+        .seat-btn:active {
+            transform: scale(0.94);
+        }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #18181b; }
+        ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #FF6B00; }
+        @media print {
+            body { background: #fff !important; color: #111 !important; }
+            header, .no-print, #toastContainer, #ticketModal, #staffLoginModal { display: none !important; }
+            #adminView { display: block !important; padding: 0 !important; }
+            #adminView .print-card { background: #fff !important; border: 1px solid #d1d5db !important; color: #111 !important; }
+            .print-only-header { display: block !important; }
+        }
+        .print-only-header { display: none; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col bg-zinc-950 text-zinc-100 antialiased">
+
+    <!-- ==================== ШАПКА ==================== -->
+    <header class="sticky top-0 z-30 border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur-md">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
+            <!-- Логотип -->
+            <div class="flex items-center gap-2.5 select-none">
+                <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-[#FF6B00] to-[#EA580C] flex items-center justify-center shadow-lg shadow-orange-500/20 shrink-0">
+                    <svg class="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h8m-8 4h8m-6 4h4M5 17h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                        <circle cx="7.5" cy="17.5" r="1.5" fill="currentColor"/>
+                        <circle cx="16.5" cy="17.5" r="1.5" fill="currentColor"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-sm sm:text-lg font-extrabold tracking-tight text-white leading-tight">Нарын Автовокзал</h1>
+                    <p class="text-[10px] sm:text-xs text-zinc-400">Онлайн-билеты • Спринтер</p>
+                </div>
+            </div>
+
+            <!-- Правая часть: статус Firebase + кнопка персонала -->
+            <div class="flex items-center gap-2">
+                <span id="firebaseSyncBadge" title="Статус подключения к Firebase"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold bg-zinc-900 border border-zinc-800 text-zinc-400">
+                    <span id="firebaseSyncDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                    <span id="firebaseSyncText">Облако...</span>
+                </span>
+
+                <div id="staffNavWrap" class="hidden items-center gap-1.5">
+                    <span id="staffRoleBadge" class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold bg-orange-500/15 text-[#FF6B00] border border-orange-500/30">
+                        Сотрудник
+                    </span>
+                    <button onclick="logoutStaff()"
+                        class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 transition-colors">
+                        Выйти
+                    </button>
+                </div>
+
+                <button id="staffLoginBtn" onclick="openStaffLoginModal()" title="Вход для кассира / директора"
+                    class="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-colors">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 11V7a5 5 0 0110 0v4"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== ОСНОВНОЙ КОНТЕНТ ==================== -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+        <!-- Тосты -->
+        <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+        <!-- РАБОЧАЯ ОБЛАСТЬ ПАССАЖИРА / КАССИРА -->
+        <div id="bookingWorkspace" class="space-y-5">
+            <!-- 1. ВЫБОР РЕЙСА -->
+            <section class="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 items-end">
+                    <div class="lg:col-span-4">
+                        <label for="routeSelect" class="block text-xs font-medium text-zinc-400 uppercase tracking-wider mb-1.5">Направление</label>
+                        <select id="routeSelect" onchange="handleTripChange()"
+                            class="w-full bg-zinc-950 border border-zinc-700 focus:border-[#FF6B00] text-white rounded-xl px-3.5 py-2.5 text-sm font-medium outline-none">
+                        </select>
+                    </div>
+                    <div class="lg:col-span-3">
+                        <label for="dateInput" class="block text-xs font-medium text-zinc-400 uppercase tracking-wider mb-1.5">Дата поездки</label>
+                        <input type="date" id="dateInput" onchange="handleTripChange()"
+                            class="w-full bg-zinc-950 border border-zinc-700 focus:border-[#FF6B00] text-white rounded-xl px-3.5 py-2.5 text-sm font-medium outline-none">
+                    </div>
+                    <div class="lg:col-span-5">
+                        <span class="block text-xs font-medium text-zinc-400 uppercase tracking-wider mb-1.5">Тип маршрутки</span>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button id="bus18Btn" onclick="setBusType(18)"
+                                class="px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition-all bg-orange-500/15 border-[#FF6B00] text-[#FF6B00]">
+                                Спринтер • 18 мест
+                            </button>
+                            <button id="bus22Btn" onclick="setBusType(22)"
+                                class="px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition-all bg-zinc-950 border-zinc-700 text-zinc-400 hover:text-zinc-200">
+                                Спринтер • 22 места
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-4 pt-4 border-t border-zinc-800/80">
+                    <span class="block text-xs font-medium text-zinc-400 uppercase tracking-wider mb-2">Время отправления</span>
+                    <div id="timeSlots" class="flex flex-wrap gap-2"></div>
+                </div>
+            </section>
+
+            <!-- 2. СХЕМА САЛОНА + ПРАВАЯ ПАНЕЛЬ -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                <!-- СХЕМА САЛОНА -->
+                <section class="lg:col-span-7 bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div>
+                            <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                                Схема салона
+                                <span id="busLabelBadge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-zinc-800 text-zinc-300 border border-zinc-700">18 мест</span>
+                            </h2>
+                            <p id="modeHintText" class="text-xs text-zinc-400 mt-0.5">Нажмите на свободное место, чтобы выбрать его</p>
+                        </div>
+                        <div class="text-right">
+                            <span class="text-xs text-zinc-400 block">Цена билета</span>
+                            <span id="pricePerSeatBadge" class="text-lg font-extrabold text-[#FF6B00]">650 сом</span>
+                        </div>
+                    </div>
+
+                    <!-- Легенда -->
+                    <div class="mb-5 pb-3 border-b border-zinc-800/80 flex flex-wrap items-center gap-4 text-xs sm:text-sm">
+                        <div class="flex items-center gap-2">
+                            <span class="w-4 h-4 rounded-md bg-green-600 border border-green-400"></span>
+                            <span class="text-zinc-200 font-medium">Свободно</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-4 h-4 rounded-md bg-red-600 border border-red-400"></span>
+                            <span class="text-zinc-200 font-medium">Занято</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-4 h-4 rounded-md bg-[#FF6B00] border border-orange-300"></span>
+                            <span class="text-zinc-200 font-medium">Выбрано вами</span>
+                        </div>
+                    </div>
+
+                    <!-- Корпус -->
+                    <div class="max-w-md mx-auto bg-zinc-950 border-2 border-zinc-800 rounded-[2rem] p-4 sm:p-5 shadow-inner">
+                        <div class="h-2 w-3/4 mx-auto bg-zinc-800 rounded-full mb-5"></div>
+                        <div class="grid grid-cols-4 gap-2.5 sm:gap-3 mb-5 pb-4 border-b border-dashed border-zinc-800">
+                            <div class="col-span-1 flex flex-col items-center justify-center p-2 rounded-xl bg-zinc-900 border border-zinc-700/80 text-zinc-300">
+                                <span class="text-lg">🛞</span>
+                                <span class="text-[9px] font-semibold uppercase text-zinc-400 mt-0.5">Водитель</span>
+                            </div>
+                            <div id="frontRowSeats" class="col-span-2 grid grid-cols-2 gap-2"></div>
+                            <div class="col-span-1 flex flex-col items-center justify-center p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
+                                <span class="text-lg">🚪</span>
+                                <span class="text-[9px] font-semibold uppercase mt-0.5">Дверь</span>
+                            </div>
+                        </div>
+                        <div id="seatsGrid" class="space-y-2.5 sm:space-y-3"></div>
+                        <div class="h-1.5 w-1/2 mx-auto bg-zinc-800 rounded-full mt-5"></div>
+                    </div>
+                </section>
+
+                <!-- ПРАВАЯ КОЛОНКА -->
+                <aside class="lg:col-span-5 space-y-5">
+                    <!-- Панель пассажира -->
+                    <div id="passengerPanel" class="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5 shadow-xl space-y-4">
+                        <div class="flex items-center justify-between border-b border-zinc-800 pb-3">
+                            <h3 class="text-base font-bold text-white">Ваш билет</h3>
+                            <span id="selectedRouteSummary" class="text-xs font-medium text-zinc-400">Нарын → Бишкек</span>
+                        </div>
+                        <div class="bg-zinc-950 rounded-xl p-4 border border-zinc-800/80 space-y-2.5 text-sm">
+                            <div class="flex justify-between"><span class="text-zinc-400">Выбранные места:</span><span id="selectedSeatsList" class="font-bold text-white">Не выбраны</span></div>
+                            <div class="flex justify-between"><span class="text-zinc-400">Дата и время:</span><span id="selectedDateTime" class="text-zinc-200">—</span></div>
+                            <div class="flex justify-between"><span class="text-zinc-400">Цена за место:</span><span id="unitPriceText" class="text-zinc-200">650 сом</span></div>
+                            <div class="pt-2.5 border-t border-zinc-800 flex justify-between items-baseline">
+                                <span class="font-semibold text-zinc-300">Итого:</span>
+                                <span id="totalPriceText" class="text-2xl font-extrabold text-[#FF6B00]">0 сом</span>
+                            </div>
+                        </div>
+                        <form id="bookingForm" onsubmit="handleCheckout(event)" class="space-y-3">
+                            <div>
+                                <label for="passengerName" class="block text-xs font-medium text-zinc-400 mb-1">Имя и фамилия</label>
+                                <input type="text" id="passengerName" required placeholder="Азамат Токтосунов"
+                                    class="w-full bg-zinc-950 border border-zinc-700 focus:border-[#FF6B00] text-white rounded-xl px-3.5 py-2.5 text-sm outline-none">
+                            </div>
+                            <div>
+                                <label for="passengerPhone" class="block text-xs font-medium text-zinc-400 mb-1">Телефон (WhatsApp / Telegram)</label>
+                                <input type="tel" id="passengerPhone" required value="+996 "
+                                    class="w-full bg-zinc-950 border border-zinc-700 focus:border-[#FF6B00] text-white rounded-xl px-3.5 py-2.5 text-sm outline-none">
+                            </div>
+                            <button type="submit" id="payButton" disabled
+                                class="w-full py-3.5 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-[#FF6B00] to-[#F97316] disabled:from-zinc-800 disabled:to-zinc-800 disabled:text-zinc-500 disabled:cursor-not-allowed transition-all">
+                                Оплатить онлайн (QR)
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Панель кассира -->
+                    <div id="cashierPanel" class="hidden bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5 shadow-xl space-y-4">
+                        <div class="flex items-center justify-between border-b border-zinc-800 pb-3">
+                            <h3 class="text-base font-bold text-white">Пульт кассира</h3>
+                            <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Смена открыта</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-3">
+                                <span class="text-xs text-zinc-400 block">Свободно</span>
+                                <span id="statFree" class="text-2xl font-extrabold text-white">0</span>
+                            </div>
+                            <div class="bg-zinc-950 border border-red-500/25 rounded-xl p-3">
+                                <span class="text-xs text-red-400 block">Онлайн</span>
+                                <span id="statOnline" class="text-2xl font-extrabold text-red-400">0</span>
+                            </div>
+                            <div class="bg-zinc-950 border border-red-500/25 rounded-xl p-3">
+                                <span class="text-xs text-red-400 block">Касса (нал)</span>
+                                <span id="statCashier" class="text-2xl font-extrabold text-red-400">0</span>
+                            </div>
+                            <div class="bg-zinc-950 border border-orange-500/30 rounded-xl p-3">
+                                <span class="text-xs text-[#FF6B00] block">Выручка кассы</span>
+                                <span id="statRevenue" class="text-xl font-extrabold text-[#FF6B00]">0 сом</span>
+                            </div>
+                        </div>
+                        <p class="text-xs text-zinc-400 leading-relaxed">
+                            Нажмите на <b class="text-green-400">зелёное</b> место, чтобы продать в кассе. Нажмите на <b class="text-red-400">красное (касса)</b>, чтобы вернуть место в продажу.
+                        </p>
+                    </div>
+                </aside>
+            </div>
+        </div>
+
+        <!-- ==================== ПАНЕЛЬ ДИРЕКТОРА ==================== -->
+        <section id="adminView" class="hidden space-y-5">
+            <div class="print-only-header border-b-2 border-gray-800 pb-2 mb-4">
+                <h1 class="text-xl font-bold text-gray-900">Нарын Автовокзал — Отчёт смены</h1>
+                <p id="printTimestamp" class="text-xs text-gray-600"></p>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 bg-zinc-900 border border-zinc-800 rounded-2xl p-4 print-card no-print">
+                <h2 class="text-lg font-bold text-white">Панель директора и журнал продаж</h2>
+                <div class="flex gap-2">
+                    <button onclick="exportReportCSV()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white">CSV / Excel</button>
+                    <button onclick="window.print()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 text-white border border-zinc-700">Печать</button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 print-card">
+                    <span class="text-xs text-zinc-400">Общая выручка</span>
+                    <div id="kpiTotalRevenue" class="text-2xl font-extrabold text-white mt-1">0 сом</div>
+                </div>
+                <div class="bg-zinc-900 border border-sky-500/25 rounded-2xl p-4 print-card">
+                    <span class="text-xs text-sky-400">Онлайн (QR)</span>
+                    <div id="kpiOnlineRevenue" class="text-2xl font-extrabold text-sky-400 mt-1">0 сом</div>
+                </div>
+                <div class="bg-zinc-900 border border-emerald-500/25 rounded-2xl p-4 print-card">
+                    <span class="text-xs text-emerald-400">Касса (нал)</span>
+                    <div id="kpiCashRevenue" class="text-2xl font-extrabold text-emerald-400 mt-1">0 сом</div>
+                </div>
+                <div class="bg-zinc-900 border border-orange-500/30 rounded-2xl p-4 print-card">
+                    <span class="text-xs text-[#FF6B00]">Продано билетов</span>
+                    <div id="kpiTotalTickets" class="text-2xl font-extrabold text-[#FF6B00] mt-1">0</div>
+                </div>
+            </div>
+
+            <div class="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden print-card">
+                <div class="p-4 border-b border-zinc-800 flex flex-wrap justify-between items-center gap-2">
+                    <h3 class="font-bold text-white">Журнал операций</h3>
+                    <div class="flex gap-1 bg-zinc-950 p-1 rounded-xl border border-zinc-800 no-print">
+                        <button id="logFilterAll" onclick="setLogFilter('all')" class="px-3 py-1 rounded-lg text-xs font-semibold bg-[#FF6B00] text-white">Все</button>
+                        <button id="logFilterCash" onclick="setLogFilter('cashier')" class="px-3 py-1 rounded-lg text-xs font-semibold text-zinc-400">Касса</button>
+                        <button id="logFilterOnline" onclick="setLogFilter('online')" class="px-3 py-1 rounded-lg text-xs font-semibold text-zinc-400">Онлайн</button>
+                    </div>
+                </div>
+                <div class="overflow-x-auto max-h-96 overflow-y-auto">
+                    <table class="w-full text-sm text-left">
+                        <thead class="bg-zinc-950 text-zinc-400 text-xs uppercase border-b border-zinc-800">
+                            <tr>
+                                <th class="px-4 py-3">Время</th>
+                                <th class="px-4 py-3">Маршрут</th>
+                                <th class="px-4 py-3 text-center">Место</th>
+                                <th class="px-4 py-3">Пассажир</th>
+                                <th class="px-4 py-3">Оплата</th>
+                                <th class="px-4 py-3 text-right">Сумма</th>
+                                <th class="px-4 py-3 text-center">Статус</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminLogTableBody" class="divide-y divide-zinc-800/80"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- МОДАЛКА БИЛЕТА -->
+    <div id="ticketModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+        <div class="bg-zinc-900 border border-zinc-700 rounded-2xl max-w-sm w-full p-6 space-y-4">
+            <h3 class="text-lg font-bold text-white text-center">Билет успешно оплачен!</h3>
+            <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-2 text-sm">
+                <div class="flex justify-between"><span class="text-zinc-400">Бронь:</span><span id="modalBookingId" class="font-mono font-bold text-[#FF6B00]">#NRN-0000</span></div>
+                <div class="flex justify-between"><span class="text-zinc-400">Маршрут:</span><span id="modalRoute" class="font-semibold text-white">—</span></div>
+                <div class="flex justify-between"><span class="text-zinc-400">Дата и время:</span><span id="modalDateTime" class="text-zinc-200">—</span></div>
+                <div class="flex justify-between"><span class="text-zinc-400">Места:</span><span id="modalSeats" class="font-bold text-white">—</span></div>
+                <div class="flex justify-between"><span class="text-zinc-400">Пассажир:</span><span id="modalName" class="text-zinc-200">—</span></div>
+                <div class="flex justify-between"><span class="text-zinc-400">Телефон:</span><span id="modalPhone" class="text-zinc-200">—</span></div>
+                <div class="flex justify-between pt-2 border-t border-zinc-800"><span class="text-zinc-400">Оплачено:</span><span id="modalTotal" class="font-extrabold text-emerald-400">0 сом</span></div>
+            </div>
+            <button onclick="closeModal()" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-semibold text-sm">Готово, закрыть</button>
+        </div>
+    </div>
+
+    <!-- МОДАЛКА ВХОДА ПЕРСОНАЛА -->
+    <div id="staffLoginModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+        <div class="bg-zinc-900 border border-zinc-700 rounded-2xl max-w-xs w-full p-6 space-y-4">
+            <h3 class="text-lg font-bold text-white text-center">Служебный вход</h3>
+            <p class="text-xs text-zinc-400 text-center">PIN кассира: 1234 | директора: 7777</p>
+            <form onsubmit="handleStaffLogin(event)" class="space-y-3">
+                <input type="password" id="staffPinInput" inputmode="numeric" maxlength="6" required placeholder="••••"
+                    class="w-full text-center tracking-[0.4em] font-mono text-2xl bg-zinc-950 border border-zinc-700 focus:border-[#FF6B00] text-white rounded-xl px-4 py-2.5 outline-none">
+                <p id="staffPinError" class="hidden text-xs text-red-400 text-center">Неверный PIN-код</p>
+                <div class="flex gap-2">
+                    <button type="button" onclick="closeStaffLoginModal()" class="flex-1 py-2.5 rounded-xl bg-zinc-800 text-zinc-300 text-sm font-semibold">Отмена</button>
+                    <button type="submit" class="flex-1 py-2.5 rounded-xl bg-[#FF6B00] text-white text-sm font-bold">Войти</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== ОСНОВНАЯ ЛОГИКА ==================== -->
+    <script>
+        const ROUTES = {
+            'naryn-bishkek': { label: 'Нарын → Бишкек', price: 650 },
+            'bishkek-naryn': { label: 'Бишкек → Нарын', price: 650 },
+            'naryn-karakol': { label: 'Нарын → Каракол', price: 500 },
+            'karakol-naryn': { label: 'Каракол → Нарын', price: 500 }
+        };
+        const TIMES = ['07:00', '08:30', '10:00', '12:00', '14:30', '17:00'];
+        const STAFF_PINS = { cashier: '1234', admin: '7777' };
+
+        const state = {
+            mode: 'passenger', // passenger | cashier | admin
+            route: 'naryn-bishkek',
+            date: '',
+            time: '08:30',
+            busType: 18,
+            selectedSeats: [],
+            tripsDb: {},       // { [tripKey]: { 1: 'free'|'online'|'cashier', ... } }
+            pendingSeats: {},  // { [`${tripKey}_${num}`]: { status, ts } }
+            transactions: [],
+            logFilter: 'all'
+        };
+
+        function getTripKey() {
+            return `${state.route}_${state.date}_${state.time}_${state.busType}`;
+        }
+
+        function ensureTrip(tripKey = getTripKey(), total = state.busType) {
+            if (!state.tripsDb[tripKey]) {
+                const seats = {};
+                for (let i = 1; i <= total; i++) seats[i] = 'free';
+                state.tripsDb[tripKey] = seats;
+            }
+            return state.tripsDb[tripKey];
+        }
+
+        function formatDateRu(iso) {
+            if (!iso) return '—';
+            const [y, m, d] = iso.split('-');
+            return `${d}.${m}.${y}`;
+        }
+
+        function showToast(msg, type = 'info') {
+            const c = document.getElementById('toastContainer');
+            const el = document.createElement('div');
+            const cls = type === 'success'
+                ? 'bg-emerald-950 border-emerald-500/50 text-emerald-200'
+                : type === 'warning'
+                    ? 'bg-amber-950 border-amber-500/50 text-amber-200'
+                    : 'bg-zinc-800 border-zinc-700 text-zinc-100';
+            el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-xl text-xs font-medium transition-all ${cls}`;
+            el.textContent = msg;
+            c.appendChild(el);
+            setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250); }, 2500);
+        }
+
+        function renderRouteSelect() {
+            const sel = document.getElementById('routeSelect');
+            sel.innerHTML = '';
+            Object.entries(ROUTES).forEach(([k, info]) => {
+                const opt = document.createElement('option');
+                opt.value = k;
+                opt.textContent = `${info.label} — ${info.price} сом`;
+                sel.appendChild(opt);
+            });
+            sel.value = state.route;
+        }
+
+        function renderTimeSlots() {
+            const wrap = document.getElementById('timeSlots');
+            wrap.innerHTML = '';
+            TIMES.forEach(t => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.textContent = t;
+                btn.className = state.time === t
+                    ? 'px-3.5 py-2 rounded-xl text-sm font-bold bg-[#FF6B00] text-white border border-[#FF6B00]'
+                    : 'px-3.5 py-2 rounded-xl text-sm font-semibold bg-zinc-950 text-zinc-300 border border-zinc-700 hover:border-zinc-500';
+                btn.onclick = () => {
+                    state.time = t;
+                    state.selectedSeats = [];
+                    renderTimeSlots();
+                    onTripChanged();
+                };
+                wrap.appendChild(btn);
+            });
+        }
+
+        function setBusType(type) {
+            if (state.busType === type) return;
+            state.busType = type;
+            state.selectedSeats = [];
+            const active = 'px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition-all bg-orange-500/15 border-[#FF6B00] text-[#FF6B00]';
+            const idle = 'px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition-all bg-zinc-950 border-zinc-700 text-zinc-400 hover:text-zinc-200';
+            document.getElementById('bus18Btn').className = type === 18 ? active : idle;
+            document.getElementById('bus22Btn').className = type === 22 ? active : idle;
+            onTripChanged();
+        }
+
+        function handleTripChange() {
+            state.route = document.getElementById('routeSelect').value;
+            state.date = document.getElementById('dateInput').value;
+            state.selectedSeats = [];
+            onTripChanged();
+        }
+
+        function onTripChanged() {
+            ensureTrip();
+            if (typeof window.subscribeTrip === 'function') {
+                window.subscribeTrip(getTripKey());
+            }
+            renderAll();
+        }
+
+        function createSeatButton(num, status) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            const isSelected = state.selectedSeats.includes(num);
+
+            let cls = 'seat-btn w-full h-12 sm:h-14 rounded-xl border-2 flex flex-col items-center justify-center font-bold text-sm select-none text-white ';
+            let sub = '';
+
+            if (isSelected) {
+                cls += 'bg-[#FF6B00] border-orange-300 shadow-lg shadow-orange-500/30';
+                btn.style.backgroundColor = '#FF6B00';
+                btn.style.borderColor = '#fdba74';
+            } else if (status === 'online' || status === 'cashier') {
+                cls += 'bg-red-600 border-red-400 shadow-md shadow-red-900/40 ' + (status === 'cashier' && state.mode === 'cashier' ? 'cursor-pointer hover:bg-red-500' : 'cursor-not-allowed');
+                btn.style.backgroundColor = '#dc2626';
+                btn.style.borderColor = '#f87171';
+                sub = `<span class="text-[9px] font-semibold uppercase opacity-95">${status === 'online' ? 'онлайн' : 'касса'}</span>`;
+            } else {
+                cls += 'bg-green-600 border-green-400 hover:bg-green-500 cursor-pointer';
+                btn.style.backgroundColor = '#16a34a';
+                btn.style.borderColor = '#4ade80';
+            }
+
+            btn.className = cls;
+            btn.innerHTML = `<span>${num}</span>${sub}`;
+            btn.onclick = () => handleSeatClick(num);
+            return btn;
+        }
+
+        function renderBusLayout() {
+            const seats = ensureTrip();
+            const front = document.getElementById('frontRowSeats');
+            const grid = document.getElementById('seatsGrid');
+            front.innerHTML = '';
+            grid.innerHTML = '';
+
+            front.appendChild(createSeatButton(1, seats[1]));
+            front.appendChild(createSeatButton(2, seats[2]));
+
+            const rows = [];
+            if (state.busType === 18) {
+                rows.push([3, 4, 11], [5, 6, 12], [7, 8, 13], [9, 10, 14]);
+            } else {
+                let c = 3;
+                while (c <= 18) {
+                    rows.push([c <= 18 ? c++ : null, c <= 18 ? c++ : null, c <= 18 ? c++ : null]);
+                }
+            }
+
+            rows.forEach(([l1, l2, r1]) => {
+                const row = document.createElement('div');
+                row.className = 'grid grid-cols-4 gap-2.5 sm:gap-3 items-center';
+                row.appendChild(l1 ? createSeatButton(l1, seats[l1]) : document.createElement('div'));
+                row.appendChild(l2 ? createSeatButton(l2, seats[l2]) : document.createElement('div'));
+                const aisle = document.createElement('div');
+                aisle.className = 'flex items-center justify-center';
+                aisle.innerHTML = '<div class="w-1 h-1 rounded-full bg-zinc-800"></div>';
+                row.appendChild(aisle);
+                row.appendChild(r1 ? createSeatButton(r1, seats[r1]) : document.createElement('div'));
+                grid.appendChild(row);
+            });
+
+            const backStart = state.busType - 3;
+            const backRow = document.createElement('div');
+            backRow.className = 'grid grid-cols-4 gap-2.5 sm:gap-3 pt-2 border-t border-zinc-800/70';
+            for (let s = backStart; s <= state.busType; s++) {
+                backRow.appendChild(createSeatButton(s, seats[s]));
+            }
+            grid.appendChild(backRow);
+        }
+
+        function handleSeatClick(num) {
+            const key = getTripKey();
+            const seats = ensureTrip(key);
+            const status = seats[num];
+            const route = ROUTES[state.route];
+            const nowStr = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+
+            if (state.mode === 'passenger') {
+                if (status === 'online' || status === 'cashier') {
+                    showToast(`Место №${num} уже занято`, 'warning');
+                    return;
+                }
+                const idx = state.selectedSeats.indexOf(num);
+                if (idx > -1) state.selectedSeats.splice(idx, 1);
+                else {
+                    state.selectedSeats.push(num);
+                    state.selectedSeats.sort((a, b) => a - b);
+                }
+            } else {
+                if (status === 'online') {
+                    showToast(`Место №${num} оплачено онлайн`, 'info');
+                    return;
+                }
+                if (status === 'free') {
+                    seats[num] = 'cashier';
+                    state.pendingSeats[`${key}_${num}`] = { status: 'cashier', ts: Date.now() };
+                    const tx = {
+                        id: 'TX-' + Math.floor(10000 + Math.random() * 90000),
+                        time: nowStr, routeKey: state.route, routeLabel: route.label,
+                        seat: num, passenger: 'Клиент кассы',
+                        method: 'cashier', methodLabel: 'Наличные (касса)',
+                        amount: route.price, status: 'Оплачен', createdAt: Date.now()
+                    };
+                    if (window.fbBookSeat) window.fbBookSeat(key, num, { status: 'cashier', ...tx });
+                    if (window.fbPushTx) window.fbPushTx(tx);
+                    showToast(`Место №${num}: продано в кассе`, 'success');
+                } else if (status === 'cashier') {
+                    seats[num] = 'free';
+                    delete state.pendingSeats[`${key}_${num}`];
+                    const tx = {
+                        id: 'TX-' + Math.floor(10000 + Math.random() * 90000),
+                        time: nowStr, routeKey: state.route, routeLabel: route.label,
+                        seat: num, passenger: 'Клиент кассы',
+                        method: 'cashier', methodLabel: 'Наличные (касса)',
+                        amount: 0, status: 'Отменён', createdAt: Date.now()
+                    };
+                    if (window.fbReleaseSeat) window.fbReleaseSeat(key, num);
+                    if (window.fbPushTx) window.fbPushTx(tx);
+                    showToast(`Место №${num} освобождено`, 'info');
+                }
+            }
+            renderAll();
+        }
+
+        function handleCheckout(e) {
+            e.preventDefault();
+            if (state.selectedSeats.length === 0) return;
+
+            const key = getTripKey();
+            const seats = ensureTrip(key);
+            const route = ROUTES[state.route];
+            const name = document.getElementById('passengerName').value.trim();
+            const phone = document.getElementById('passengerPhone').value.trim();
+            const nowStr = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+            const purchased = [...state.selectedSeats];
+
+            purchased.forEach(num => {
+                seats[num] = 'online';
+                state.pendingSeats[`${key}_${num}`] = { status: 'online', ts: Date.now() };
+                const tx = {
+                    id: 'TX-' + Math.floor(10000 + Math.random() * 90000),
+                    time: nowStr, routeKey: state.route, routeLabel: route.label,
+                    seat: num, passenger: name,
+                    method: 'online', methodLabel: 'ELQR',
+                    amount: route.price, status: 'Оплачен', createdAt: Date.now()
+                };
+                if (window.fbBookSeat) window.fbBookSeat(key, num, { status: 'online', ...tx });
+                if (window.fbPushTx) window.fbPushTx(tx);
+            });
+
+            document.getElementById('modalBookingId').textContent = '#NRN-' + Math.floor(1000 + Math.random() * 9000);
+            document.getElementById('modalRoute').textContent = route.label;
+            document.getElementById('modalDateTime').textContent = `${formatDateRu(state.date)}, ${state.time}`;
+            document.getElementById('modalSeats').textContent = purchased.map(n => `№${n}`).join(', ');
+            document.getElementById('modalName').textContent = name;
+            document.getElementById('modalPhone').textContent = phone;
+            document.getElementById('modalTotal').textContent = `${purchased.length * route.price} сом`;
+
+            document.getElementById('ticketModal').classList.remove('hidden');
+            document.getElementById('ticketModal').classList.add('flex');
+
+            state.selectedSeats = [];
+            renderAll();
+        }
+
+        function closeModal() {
+            document.getElementById('ticketModal').classList.add('hidden');
+            document.getElementById('ticketModal').classList.remove('flex');
+        }
+
+        function renderAll() {
+            const route = ROUTES[state.route];
+            const seats = ensureTrip();
+
+            document.getElementById('busLabelBadge').textContent = `${state.busType} мест`;
+            document.getElementById('pricePerSeatBadge').textContent = `${route.price} сом`;
+            document.getElementById('selectedRouteSummary').textContent = route.label;
+            document.getElementById('selectedDateTime').textContent = `${formatDateRu(state.date)}, ${state.time}`;
+            document.getElementById('unitPriceText').textContent = `${route.price} сом`;
+
+            if (state.selectedSeats.length > 0) {
+                document.getElementById('selectedSeatsList').textContent = state.selectedSeats.map(n => `№${n}`).join(', ');
+                document.getElementById('totalPriceText').textContent = `${state.selectedSeats.length * route.price} сом`;
+                document.getElementById('payButton').disabled = false;
+            } else {
+                document.getElementById('selectedSeatsList').textContent = 'Не выбраны';
+                document.getElementById('totalPriceText').textContent = '0 сом';
+                document.getElementById('payButton').disabled = true;
+            }
+
+            let free = 0, online = 0, cashier = 0;
+            Object.values(seats).forEach(s => {
+                if (s === 'free') free++;
+                else if (s === 'online') online++;
+                else if (s === 'cashier') cashier++;
+            });
+            document.getElementById('statFree').textContent = free;
+            document.getElementById('statOnline').textContent = online;
+            document.getElementById('statCashier').textContent = cashier;
+            document.getElementById('statRevenue').textContent = `${cashier * route.price} сом`;
+
+            renderBusLayout();
+            if (state.mode === 'admin') renderAdminDashboard();
+        }
+
+        function openStaffLoginModal() {
+            document.getElementById('staffPinError').classList.add('hidden');
+            document.getElementById('staffPinInput').value = '';
+            document.getElementById('staffLoginModal').classList.remove('hidden');
+            document.getElementById('staffLoginModal').classList.add('flex');
+        }
+
+        function closeStaffLoginModal() {
+            document.getElementById('staffLoginModal').classList.add('hidden');
+            document.getElementById('staffLoginModal').classList.remove('flex');
+        }
+
+        function handleStaffLogin(e) {
+            e.preventDefault();
+            const pin = document.getElementById('staffPinInput').value.trim();
+            if (pin === STAFF_PINS.cashier) { closeStaffLoginModal(); setAppMode('cashier'); }
+            else if (pin === STAFF_PINS.admin) { closeStaffLoginModal(); setAppMode('admin'); }
+            else document.getElementById('staffPinError').classList.remove('hidden');
+        }
+
+        function logoutStaff() { setAppMode('passenger'); }
+
+        function setAppMode(mode) {
+            state.mode = mode;
+            state.selectedSeats = [];
+            document.getElementById('bookingWorkspace').classList.toggle('hidden', mode === 'admin');
+            document.getElementById('adminView').classList.toggle('hidden', mode !== 'admin');
+            document.getElementById('passengerPanel').classList.toggle('hidden', mode !== 'passenger');
+            document.getElementById('cashierPanel').classList.toggle('hidden', mode !== 'cashier');
+            document.getElementById('staffNavWrap').classList.toggle('hidden', mode === 'passenger');
+            document.getElementById('staffNavWrap').classList.toggle('flex', mode !== 'passenger');
+            document.getElementById('staffLoginBtn').classList.toggle('hidden', mode !== 'passenger');
+            document.getElementById('staffRoleBadge').textContent = mode === 'admin' ? 'Директор' : 'Кассир';
+            document.getElementById('modeHintText').textContent = mode === 'cashier'
+                ? 'Нажмите на свободное место (продать) или красное (отменить)'
+                : 'Нажмите на свободное место, чтобы выбрать его';
+            renderAll();
+        }
+
+        function setLogFilter(f) {
+            state.logFilter = f;
+            const on = 'px-3 py-1 rounded-lg text-xs font-semibold bg-[#FF6B00] text-white';
+            const off = 'px-3 py-1 rounded-lg text-xs font-semibold text-zinc-400';
+            document.getElementById('logFilterAll').className = f === 'all' ? on : off;
+            document.getElementById('logFilterCash').className = f === 'cashier' ? on : off;
+            document.getElementById('logFilterOnline').className = f === 'online' ? on : off;
+            renderAdminDashboard();
+        }
+
+        function renderAdminDashboard() {
+            let onlineRev = 0, cashRev = 0, tickets = 0;
+            state.transactions.forEach(tx => {
+                if (tx.status === 'Оплачен') {
+                    tickets++;
+                    if (tx.method === 'online') onlineRev += (tx.amount || 0);
+                    else cashRev += (tx.amount || 0);
+                }
+            });
+            document.getElementById('kpiTotalRevenue').textContent = `${onlineRev + cashRev} сом`;
+            document.getElementById('kpiOnlineRevenue').textContent = `${onlineRev} сом`;
+            document.getElementById('kpiCashRevenue').textContent = `${cashRev} сом`;
+            document.getElementById('kpiTotalTickets').textContent = tickets;
+
+            const tbody = document.getElementById('adminLogTableBody');
+            const list = state.transactions.filter(t => state.logFilter === 'all' || t.method === state.logFilter);
+            tbody.innerHTML = list.length ? list.map(tx => `
+                <tr class="hover:bg-zinc-800/40">
+                    <td class="px-4 py-3 font-mono text-xs text-zinc-400">${tx.time}</td>
+                    <td class="px-4 py-3 font-medium">${tx.routeLabel}</td>
+                    <td class="px-4 py-3 text-center font-bold">№${tx.seat}</td>
+                    <td class="px-4 py-3 text-zinc-300">${tx.passenger}</td>
+                    <td class="px-4 py-3"><span class="px-2 py-0.5 rounded text-xs font-semibold ${tx.method === 'online' ? 'bg-sky-500/15 text-sky-400' : 'bg-emerald-500/15 text-emerald-400'}">${tx.methodLabel}</span></td>
+                    <td class="px-4 py-3 text-right font-bold">${tx.amount} сом</td>
+                    <td class="px-4 py-3 text-center text-xs font-semibold ${tx.status === 'Отменён' ? 'text-red-400' : 'text-emerald-400'}">${tx.status}</td>
+                </tr>
+            `).join('') : '<tr><td colspan="7" class="px-4 py-6 text-center text-zinc-500">Нет операций</td></tr>';
+        }
+
+        function exportReportCSV() {
+            const headers = ['ID', 'Время', 'Маршрут', 'Место', 'Пассажир', 'Оплата', 'Сумма', 'Статус'];
+            const rows = state.transactions.map(t => [t.id, t.time, t.routeLabel, `№${t.seat}`, t.passenger, t.methodLabel, t.amount, t.status]);
+            const csv = '\uFEFF' + [headers, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `naryn_report_${state.date}.csv`;
+            a.click();
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const tomorrow = new Date();
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            const pad = n => String(n).padStart(2, '0');
+            state.date = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`;
+            document.getElementById('dateInput').value = state.date;
+            renderRouteSelect();
+            renderTimeSlots();
+            onTripChanged();
+        });
+    </script>
+
+    <!-- ==================== FIREBASE REALTIME DATABASE ==================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getDatabase, ref, onValue, set, remove, push } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyB8P9TEusUJS-LikudV1kK0VbbCVcSU0H8",
+            authDomain: "narynbilet.firebaseapp.com",
+            databaseURL: "https://narynbilet-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "narynbilet",
+            storageBucket: "narynbilet.firebasestorage.app",
+            messagingSenderId: "485147321245",
+            appId: "1:485147321245:web:f44ef3eef592be5cb40574",
+            measurementId: "G-740BVS992V"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+
+        function setBadge(status) {
+            const dot = document.getElementById('firebaseSyncDot');
+            const text = document.getElementById('firebaseSyncText');
+            if (!dot || !text) return;
+            if (status === 'online') {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+                text.textContent = 'Онлайн';
+            } else if (status === 'error') {
+                dot.className = 'w-2 h-2 rounded-full bg-red-400';
+                text.textContent = 'Офлайн';
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+                text.textContent = 'Облако...';
+            }
+        }
+
+        let unsub = null;
+        window.subscribeTrip = function(tripKey) {
+            if (unsub) { unsub(); unsub = null; }
+            const tripRef = ref(db, `bookings/${tripKey}`);
+            unsub = onValue(tripRef, (snap) => {
+                setBadge('online');
+                const data = snap.val() || {};
+                const total = parseInt(tripKey.split('_')[3], 10) || state.busType;
+                const seats = ensureTrip(tripKey, total);
+
+                for (let i = 1; i <= total; i++) {
+                    const remote = data[`seat_${i}`];
+                    const pKey = `${tripKey}_${i}`;
+                    const pending = state.pendingSeats[pKey];
+
+                    if (remote && remote.status) {
+                        seats[i] = remote.status;
+                        if (pending) delete state.pendingSeats[pKey];
+                        const idx = state.selectedSeats.indexOf(i);
+                        if (idx > -1) state.selectedSeats.splice(idx, 1);
+                    } else if (pending && (Date.now() - pending.ts < 15000)) {
+                        seats[i] = pending.status;
+                    } else {
+                        seats[i] = 'free';
+                    }
+                }
+                renderAll();
+            }, () => setBadge('error'));
+        };
+
+        onValue(ref(db, 'transactions'), (snap) => {
+            setBadge('online');
+            const data = snap.val();
+            if (!data) return;
+            state.transactions = Object.values(data).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            if (state.mode === 'admin') renderAdminDashboard();
+        }, () => setBadge('error'));
+
+        window.fbBookSeat = (tripKey, seatNum, info) => set(ref(db, `bookings/${tripKey}/seat_${seatNum}`), { ...info, updatedAt: Date.now() });
+        window.fbReleaseSeat = (tripKey, seatNum) => remove(ref(db, `bookings/${tripKey}/seat_${seatNum}`));
+        window.fbPushTx = (tx) => push(ref(db, 'transactions'), tx);
+
+        if (state && state.date) window.subscribeTrip(getTripKey());
+    </script>
+</body>
+</html>
