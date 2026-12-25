@@ -574,7 +574,7 @@
                         method: 'cashier', methodLabel: 'Наличные (касса)',
                         amount: route.price, status: 'Оплачен', createdAt: Date.now()
                     };
-                    if (window.fbBookSeat) window.fbBookSeat(key, num, { status: 'cashier', ...tx });
+                    if (window.fbBookSeat) window.fbBookSeat(key, num, { ...tx, status: 'cashier' });
                     if (window.fbPushTx) window.fbPushTx(tx);
                     showToast(`Место №${num}: продано в кассе`, 'success');
                 } else if (status === 'cashier') {
@@ -618,7 +618,7 @@
                     method: 'online', methodLabel: 'ELQR',
                     amount: route.price, status: 'Оплачен', createdAt: Date.now()
                 };
-                if (window.fbBookSeat) window.fbBookSeat(key, num, { status: 'online', ...tx });
+                if (window.fbBookSeat) window.fbBookSeat(key, num, { ...tx, status: 'online' });
                 if (window.fbPushTx) window.fbPushTx(tx);
             });
             saveTripLocal(key, seats);
@@ -829,7 +829,10 @@
                     const pending = state.pendingSeats[pKey];
 
                     if (remote && remote.status) {
-                        seats[i] = remote.status;
+                        const normalizedStatus = (remote.status === 'Оплачен')
+                            ? (remote.method === 'cashier' ? 'cashier' : 'online')
+                            : remote.status;
+                        seats[i] = normalizedStatus;
                         if (pending) delete state.pendingSeats[pKey];
                         const idx = state.selectedSeats.indexOf(i);
                         if (idx > -1) state.selectedSeats.splice(idx, 1);
